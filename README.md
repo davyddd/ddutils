@@ -649,9 +649,10 @@ if await feature_flags.is_enabled('email_provider_block'):
 
 `FeatureFlags(storage, base_ttl=BASE_TTL)` caches every flag it reads for `base_ttl` (15) plus 0 to `JITTER` (5)
 seconds, so the readers of a process do not re-read at once. The cache belongs to the instance: keep one per
-process, and expect a `put` to take up to a TTL to be seen, also from the process that wrote it. While the
-storage fails, the last known record (or the defaults) is served and logged, and the re-read is retried with a
-backoff from `ERROR_TTL` (1 second) doubling on every failure up to `base_ttl`.
+process, and expect a `put` to take up to a TTL to be seen, also from the process that wrote it. Assigning another
+storage to `feature_flags.storage` drops the cache. While the storage fails, the last known record (or the
+defaults) is served and logged, and the re-read is retried with a backoff from `ERROR_TTL` (1 second) doubling on
+every failure up to `base_ttl`.
 
 A storage is a `FeatureFlagStorage` with `get(name) -> FeatureFlagRecord | None`, `get_map() -> dict[str, FeatureFlagRecord]`,
 `put(name, record) -> None` (create or overwrite; there is no create-only) and `delete(name) -> bool`;
@@ -659,6 +660,21 @@ A storage is a `FeatureFlagStorage` with `get(name) -> FeatureFlagRecord | None`
 atomically. A storage builds records with `from_dict` and, when what it read is not a valid record, logs it and
 reads it as the defaults. Only a failure of the storage itself raises, as `FeatureFlagStorageError` with the cause
 chained.
+
+`InMemoryFeatureFlagStorage()` is a storage in a dict, for a process with no storage of its own, a test process:
+what is put is what is read, and a new instance starts empty. A test setup puts a new one behind the application's
+`FeatureFlags`, which also drops the cache, so nothing one test set is read by the next, and a test sets a flag the
+way an admin panel writes one:
+
+```python
+from ddutils.feature_flags import FeatureFlagRecord, InMemoryFeatureFlagStorage
+
+# before every test
+feature_flags.storage = InMemoryFeatureFlagStorage()
+
+# in a test
+await feature_flags.storage.put('new_checkout', FeatureFlagRecord(enabled=True))
+```
 
 ## Context Helpers
 

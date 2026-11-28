@@ -101,7 +101,8 @@ class FeatureFlagStorage(ABC):
 
     A missing flag is `None`, a malformed one is read as the defaults: only a failure of the storage itself
     raises, as `FeatureFlagStorageError`, so that `FeatureFlags` can keep serving the last known values.
-    Implementations: `ddredis.feature_flags.RedisFeatureFlagStorage`, `ddaerospike.feature_flags.AerospikeFeatureFlagStorage`.
+    Implementations: `ddredis.feature_flags.RedisFeatureFlagStorage`, `ddaerospike.feature_flags.AerospikeFeatureFlagStorage`,
+    and `InMemoryFeatureFlagStorage` below for a process with no storage of its own.
     """
 
     @abstractmethod
@@ -123,6 +124,32 @@ class FeatureFlagStorage(ABC):
         """Write the flag under `new_name` and drop `old_name`; atomic where the storage allows it."""
         await self.put(new_name, record)
         await self.delete(old_name)
+
+
+class InMemoryFeatureFlagStorage(FeatureFlagStorage):
+    """
+    A `FeatureFlagStorage` in a dict, for a process with no storage of its own, such as a test process: what is
+    put is what is read. The records belong to the instance, so a new instance starts empty.
+
+    Example:
+        feature_flags.storage = InMemoryFeatureFlagStorage()  # before the test
+        await feature_flags.storage.put('new_checkout', FeatureFlagRecord(enabled=True))
+    """
+
+    def __init__(self) -> None:
+        self._records: dict[str, FeatureFlagRecord] = {}
+
+    async def get(self, name: str) -> FeatureFlagRecord | None:
+        return self._records.get(name)
+
+    async def get_map(self) -> dict[str, FeatureFlagRecord]:
+        return dict(self._records)
+
+    async def put(self, name: str, record: FeatureFlagRecord) -> None:
+        self._records[name] = record
+
+    async def delete(self, name: str) -> bool:
+        return self._records.pop(name, None) is not None
 
 
 class _CacheEntry(NamedTuple):
@@ -158,9 +185,22 @@ class FeatureFlags:
     """
 
     def __init__(self, storage: FeatureFlagStorage, base_ttl: int = BASE_TTL) -> None:
-        self.storage = storage
+        self._storage = storage
         self.base_ttl = base_ttl
         self._cache: dict[str, _CacheEntry] = {}
+
+    @property
+    def storage(self) -> FeatureFlagStorage:
+        """
+        The storage the flags are read from. Assigning another one drops the cache, so no record read from the
+        old storage is served after the swap.
+        """
+        return self._storage
+
+    @storage.setter
+    def storage(self, storage: FeatureFlagStorage) -> None:
+        self._storage = storage
+        self._cache.clear()
 
     async def is_enabled(self, name: str, idempotent_key: Stringable | None = None) -> bool:
         """
@@ -223,5 +263,6 @@ __all__ = (
     'FeatureFlagStorage',
     'FeatureFlagStorageError',
     'FeatureFlags',
+    'InMemoryFeatureFlagStorage',
     'Stringable',
 )
