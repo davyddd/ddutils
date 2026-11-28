@@ -66,6 +66,19 @@ class TestFeatureFlags(IsolatedAsyncioTestCase):
         # Assert
         self.assertEqual(self.storage.reads, 2)
 
+    async def test_assigning_a_storage_drops_the_cache(self):
+        # Arrange: the record is cached, another storage holds the flag switched off
+        self.assertTrue(await self.flags.is_enabled('on'))
+        other = MemoryFeatureFlagStorage({'on': FeatureFlagRecord(enabled=False)})
+
+        # Act
+        self.flags.storage = other
+
+        # Assert: the next read goes to the new storage
+        self.assertIs(self.flags.storage, other)
+        self.assertFalse(await self.flags.is_enabled('on'))
+        self.assertEqual(other.reads, 1)
+
     async def test_storage_error_serves_the_last_known_record_with_a_backoff(self):
         # Arrange
         await self.flags.is_enabled('on')

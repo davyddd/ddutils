@@ -1,7 +1,7 @@
 [project]
 name = "ddutils"
 description = "Shared utilities of the dd libraries: annotation and class helpers, convertors, scoped registries, connection factories and feature flags"
-version = "0.4.2"
+version = "0.4.3"
 authors = [{ name = "davyddd" }]
 license = "MIT"
 license-files = ["LICENSE"]
